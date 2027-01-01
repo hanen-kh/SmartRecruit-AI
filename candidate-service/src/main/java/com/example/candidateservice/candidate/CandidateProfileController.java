@@ -1,5 +1,6 @@
 package com.example.candidateservice.candidate;
 
+import com.example.common.exception.BusinessException;
 import jakarta.validation.Valid;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.Authentication;
@@ -18,11 +19,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
-import static org.springframework.http.HttpStatus.FORBIDDEN;
 
 @RestController
 @RequestMapping("/api/candidates")
@@ -88,7 +87,8 @@ public class CandidateProfileController {
                 .anyMatch(authority -> authority.getAuthority().equals("ROLE_HR_MANAGER")
                         || authority.getAuthority().equals("ROLE_ADMIN"));
         if (!staff && (jwt == null || !candidateId.equals(jwt.getSubject()))) {
-            throw new ResponseStatusException(FORBIDDEN, "Vous ne pouvez accéder qu'à votre propre profil.");
+            throw BusinessException.forbidden(CandidateErrorCodes.PROFILE_ACCESS_FORBIDDEN,
+                    "Vous ne pouvez accéder qu'à votre propre profil.");
         }
     }
 }

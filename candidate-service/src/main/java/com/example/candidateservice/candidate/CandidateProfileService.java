@@ -1,5 +1,6 @@
 package com.example.candidateservice.candidate;
 
+import com.example.common.exception.BusinessException;
 import com.example.candidateservice.KeycloakUser.KeycloakUserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -8,7 +9,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -18,9 +18,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.UUID;
 
-import static org.springframework.http.HttpStatus.BAD_REQUEST;
-import static org.springframework.http.HttpStatus.CONFLICT;
-import static org.springframework.http.HttpStatus.NOT_FOUND;
+import org.springframework.http.HttpStatus;
 
 @Service
 @Slf4j
@@ -110,14 +108,16 @@ public void delete (String id){
 public CandidateProfileResponse uploadCv(String id, MultipartFile file){
         CandidateProfile candidateProfile = getCandidateProfile(id);
         if(file==null || file.isEmpty()){
-            throw new ResponseStatusException(BAD_REQUEST, "le fichier CV est obligatoire.");
+            throw BusinessException.badRequest(CandidateErrorCodes.CV_REQUIRED,
+                    "le fichier CV est obligatoire.");
 
         }
 
         String extension=StringUtils.getFilenameExtension(file.getOriginalFilename());
         if(extension==null || !(extension.equalsIgnoreCase("pdf") || extension.equalsIgnoreCase("doc")
                 || extension.equalsIgnoreCase("docx"))){
-            throw new ResponseStatusException(BAD_REQUEST, "le CV doit etre au format PDF, DOC, ou DOCX.");
+            throw BusinessException.badRequest(CandidateErrorCodes.INVALID_CV_FORMAT,
+                    "le CV doit etre au format PDF, DOC, ou DOCX.");
         }
 
         try {
@@ -125,7 +125,8 @@ public CandidateProfileResponse uploadCv(String id, MultipartFile file){
             Path target=cvStorageDirectory.resolve(UUID.randomUUID()+"."+extension.toLowerCase())
                     .normalize();
             if(!target.startsWith(cvStorageDirectory)){
-                throw new ResponseStatusException(BAD_REQUEST, "Nom de fichier invalide.");
+                throw BusinessException.badRequest(CandidateErrorCodes.INVALID_FILE_PATH,
+                        "Nom de fichier invalide.");
             }
             Files.copy(file.getInputStream(), target, StandardCopyOption.REPLACE_EXISTING);
             candidateProfile.setCvFilePath(target.toString());
@@ -133,13 +134,15 @@ public CandidateProfileResponse uploadCv(String id, MultipartFile file){
 
         }
         catch (IOException e) {
-            throw new ResponseStatusException(BAD_REQUEST, "Impossible d'enregistrer le fichier.", e);
+            throw new BusinessException(HttpStatus.BAD_REQUEST, CandidateErrorCodes.CV_STORAGE_FAILED,
+                    "Impossible d'enregistrer le fichier.", e);
         }
 }
 
 private CandidateProfile getCandidateProfile(String id){
         return candidateProfileRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Candidat introuvable : " + id));
+                .orElseThrow(() -> BusinessException.notFound(CandidateErrorCodes.PROFILE_NOT_FOUND,
+                        "Candidat introuvable : " + id));
 }
 
 private void validateRequest(CandidateProfileRequest request){
@@ -147,7 +150,8 @@ private void validateRequest(CandidateProfileRequest request){
         || !StringUtils.hasText(request.lastName())
         || !StringUtils.hasText(request.email()))
             {
-            throw new ResponseStatusException(BAD_REQUEST,"Les champs firstName, lastName et email sont obligatoires.");
+            throw BusinessException.badRequest(CandidateErrorCodes.INVALID_PROFILE,
+                    "Les champs firstName, lastName et email sont obligatoires.");
         }
 }
 
@@ -156,13 +160,8 @@ private void ensureEmailIsAvailable(String email, String currentId){
                 ? candidateProfileRepository.existsByEmailIgnoreCase(email.trim())
                 : candidateProfileRepository.existsByEmailIgnoreCaseAndIdNot(email.trim(), currentId);
         if(exists){
-            throw new ResponseStatusException(CONFLICT, "cet email existe deja.");
-        }
-}
-
-private static void requireText(String value, String message){
-        if(!StringUtils.hasText(value)){
-            throw new ResponseStatusException(BAD_REQUEST, message);
+            throw BusinessException.conflict(CandidateErrorCodes.EMAIL_ALREADY_EXISTS,
+                    "cet email existe deja.");
         }
 }
 

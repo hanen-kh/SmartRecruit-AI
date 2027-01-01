@@ -1,5 +1,7 @@
 package com.example.recruitment_service.Application;
 
+import com.example.common.exception.BusinessException;
+import com.example.recruitment_service.RecruitmentErrorCodes;
 
 import com.example.recruitment_service.JobOffer.JobOffer;
 import jakarta.persistence.*;
@@ -80,7 +82,7 @@ public class JobApplication {
     /** Point d'entrée unique pour changer le statut : applique la règle des transitions. */
     public void changeStatus(ApplicationStatus next, String reviewer, String note) {
         if (!status.canTransitionTo(next)) {
-            throw new IllegalStateException(
+            throw BusinessException.conflict(RecruitmentErrorCodes.JOB_APPLICATION_INVALID_TRANSITION,
                     "Transition interdite : " + status + " -> " + next);
         }
         this.status = next;

@@ -2,6 +2,7 @@ package com.example.leave_service.leave;
 
 import com.example.grpc.EmployeeGrpcServiceGrpc;
 import com.example.grpc.EmployeeLookupRequest;
+import com.example.common.exception.BusinessException;
 import io.grpc.Metadata;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
@@ -11,7 +12,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
-import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
 
 import java.math.BigDecimal;
 import java.time.DayOfWeek;
@@ -20,11 +21,6 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
-import static org.springframework.http.HttpStatus.BAD_REQUEST;
-import static org.springframework.http.HttpStatus.BAD_GATEWAY;
-import static org.springframework.http.HttpStatus.FORBIDDEN;
-import static org.springframework.http.HttpStatus.NOT_FOUND;
-import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
 
 
 
@@ -41,13 +37,14 @@ public class LeaveRequestService {
             String accessToken,
             LeaveRequestCreateRequest request
     ) {
-        requireText(employeeId, "L'identifiant Keycloak de l'employé est obligatoire.");
+        requireText(employeeId, LeaveErrorCodes.EMPLOYEE_ID_REQUIRED,
+                "L'identifiant Keycloak de l'employé est obligatoire.");
         verifyEmployeeExists(employeeId, accessToken);
         validateDateRange(request.startDate(), request.endDate());
 
         int requestedDays = countWeekdays(request.startDate(), request.endDate());
         if (requestedDays == 0) {
-            throw new ResponseStatusException(BAD_REQUEST,
+            throw BusinessException.badRequest(LeaveErrorCodes.NO_WORKING_DAYS,
                     "La période demandée ne contient aucun jour ouvrable.");
         }
 
@@ -86,11 +83,11 @@ public class LeaveRequestService {
             Status.Code code = exception.getStatus().getCode();
 
             if (code == Status.Code.NOT_FOUND) {
-                throw new ResponseStatusException(NOT_FOUND,
+                throw new BusinessException(HttpStatus.NOT_FOUND, LeaveErrorCodes.EMPLOYEE_NOT_FOUND,
                         "Aucun employé ne correspond à l'identifiant fourni.", exception);
             }
             if (code == Status.Code.UNAVAILABLE || code == Status.Code.DEADLINE_EXCEEDED) {
-                throw new ResponseStatusException(SERVICE_UNAVAILABLE,
+                throw BusinessException.serviceUnavailable(LeaveErrorCodes.EMPLOYEE_SERVICE_UNAVAILABLE,
                         "Le service des employés est temporairement indisponible.", exception);
             }
 
@@ -99,7 +96,7 @@ public class LeaveRequestService {
                     ? exception.getStatus().getDescription()
                     : exception.getMessage();
 
-            throw new ResponseStatusException(BAD_GATEWAY,
+            throw new BusinessException(HttpStatus.BAD_GATEWAY, LeaveErrorCodes.EMPLOYEE_VERIFICATION_FAILED,
                     "Erreur gRPC réelle [" + code + "] : " + realErrorMessage, exception);
         }
     }
@@ -107,7 +104,8 @@ public class LeaveRequestService {
 
     @Transactional(readOnly = true)
     public List<LeaveRequestResponse> findMine(String employeeId) {
-        requireText(employeeId, "L'identifiant Keycloak de l'employé est obligatoire.");
+        requireText(employeeId, LeaveErrorCodes.EMPLOYEE_ID_REQUIRED,
+                "L'identifiant Keycloak de l'employé est obligatoire.");
         return leaveRequestRepository.findByEmployeeIdOrderByCreatedAtDesc(employeeId).stream()
                 .map(LeaveRequestResponse::fromEntity)
                 .toList();
@@ -129,7 +127,7 @@ public class LeaveRequestService {
     public LeaveRequestResponse cancelMine(Long id, String employeeId) {
         LeaveRequest request = getOwnedRequest(id, employeeId);
         if (request.getStatus() != LeaveStatus.PENDING) {
-            throw new ResponseStatusException(BAD_REQUEST,
+            throw BusinessException.badRequest(LeaveErrorCodes.REQUEST_NOT_PENDING,
                     "Seule une demande en attente peut être annulée.");
         }
         request.setStatus(LeaveStatus.CANCELLED);
@@ -138,19 +136,20 @@ public class LeaveRequestService {
 
     @Transactional
     public LeaveRequestResponse decide(Long id, String reviewerId, LeaveDecisionRequest decision) {
-        requireText(reviewerId, "L'identifiant Keycloak du valideur est obligatoire.");
+        requireText(reviewerId, LeaveErrorCodes.REVIEWER_ID_REQUIRED,
+                "L'identifiant Keycloak du valideur est obligatoire.");
         if (decision.status() != LeaveStatus.APPROVED && decision.status() != LeaveStatus.REJECTED) {
-            throw new ResponseStatusException(BAD_REQUEST,
+            throw BusinessException.badRequest(LeaveErrorCodes.INVALID_DECISION,
                     "Une décision doit être APPROVED ou REJECTED.");
         }
 
         LeaveRequest request = getRequest(id);
         if (request.getStatus() != LeaveStatus.PENDING) {
-            throw new ResponseStatusException(BAD_REQUEST,
+            throw BusinessException.badRequest(LeaveErrorCodes.REQUEST_NOT_PENDING,
                     "Seule une demande en attente peut être traitée.");
         }
         if (request.getEmployeeId().equals(reviewerId)) {
-            throw new ResponseStatusException(FORBIDDEN,
+            throw BusinessException.forbidden(LeaveErrorCodes.SELF_REVIEW_FORBIDDEN,
                     "Un employé ne peut pas valider sa propre demande.");
         }
 
@@ -164,23 +163,25 @@ public class LeaveRequestService {
     private LeaveRequest getOwnedRequest(Long id, String employeeId) {
         LeaveRequest request = getRequest(id);
         if (!request.getEmployeeId().equals(employeeId)) {
-            throw new ResponseStatusException(NOT_FOUND, "Demande de congé introuvable.");
+            throw BusinessException.notFound(LeaveErrorCodes.REQUEST_NOT_FOUND,
+                    "Demande de congé introuvable.");
         }
         return request;
     }
 
     private LeaveRequest getRequest(Long id) {
         if (id == null) {
-            throw new ResponseStatusException(NOT_FOUND, "Identifiant de demande invalide.");
+            throw BusinessException.notFound(LeaveErrorCodes.REQUEST_NOT_FOUND,
+                    "Identifiant de demande invalide.");
         }
         return leaveRequestRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND,
+                .orElseThrow(() -> BusinessException.notFound(LeaveErrorCodes.REQUEST_NOT_FOUND,
                         "Demande de congé introuvable : " + id));
     }
 
     private static void validateDateRange(LocalDate startDate, LocalDate endDate) {
         if (startDate == null || endDate == null || endDate.isBefore(startDate)) {
-            throw new ResponseStatusException(BAD_REQUEST,
+            throw BusinessException.badRequest(LeaveErrorCodes.INVALID_DATE_RANGE,
                     "La date de fin doit être égale ou postérieure à la date de début.");
         }
     }
@@ -200,9 +201,9 @@ public class LeaveRequestService {
         }
     }
 
-    private static void requireText(String value, String message) {
+    private static void requireText(String value, String code, String message) {
         if (!StringUtils.hasText(value)) {
-            throw new ResponseStatusException(BAD_REQUEST, message);
+            throw BusinessException.badRequest(code, message);
         }
     }
 

@@ -1,11 +1,11 @@
 package com.example.recruitment_service.JobOffer;
 
+import com.example.common.exception.BusinessException;
+import com.example.recruitment_service.RecruitmentErrorCodes;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -78,7 +78,7 @@ public class JobOfferService {
     public JobOfferResponse updateDraft(UUID id, String creatorId, JobOfferCreateRequest request) {
         JobOffer offer = getOwnedOffer(id, creatorId);
         if (offer.getStatus() != JobOfferStatus.DRAFT) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
+            throw BusinessException.conflict(RecruitmentErrorCodes.JOB_OFFER_NOT_DRAFT,
                     "Seule une offre en brouillon peut être modifiée.");
         }
         validateRequest(request);
@@ -101,11 +101,11 @@ public class JobOfferService {
     public JobOfferResponse publish(UUID id, String creatorId) {
         JobOffer offer = getOwnedOffer(id, creatorId);
         if (offer.getStatus() != JobOfferStatus.DRAFT) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
+            throw BusinessException.conflict(RecruitmentErrorCodes.JOB_OFFER_NOT_DRAFT,
                     "Seule une offre en brouillon peut être publiée.");
         }
         if (offer.getApplicationDeadline() != null && offer.getApplicationDeadline().isBefore(LocalDate.now())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+            throw BusinessException.badRequest(RecruitmentErrorCodes.JOB_OFFER_DEADLINE_PASSED,
                     "La date limite de candidature ne peut pas être passée.");
         }
         offer.setStatus(JobOfferStatus.PUBLISHED);
@@ -117,7 +117,7 @@ public class JobOfferService {
     public JobOfferResponse close(UUID id, String creatorId) {
         JobOffer offer = getOwnedOffer(id, creatorId);
         if (offer.getStatus() != JobOfferStatus.PUBLISHED) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
+            throw BusinessException.conflict(RecruitmentErrorCodes.JOB_OFFER_NOT_PUBLISHED,
                     "Seule une offre publiée peut être clôturée.");
         }
         offer.setStatus(JobOfferStatus.CLOSED);
@@ -128,7 +128,7 @@ public class JobOfferService {
     public void deleteDraft(UUID id, String creatorId) {
         JobOffer offer = getOwnedOffer(id, creatorId);
         if (offer.getStatus() != JobOfferStatus.DRAFT) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
+            throw BusinessException.conflict(RecruitmentErrorCodes.JOB_OFFER_NOT_DRAFT,
                     "Seule une offre en brouillon peut être supprimée.");
         }
         jobOfferRepository.delete(offer);
@@ -144,29 +144,33 @@ public class JobOfferService {
     }
 
     private JobOffer getOffer(UUID id) {
-        if (id == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Offre introuvable.");
+        if (id == null) throw BusinessException.notFound(RecruitmentErrorCodes.JOB_OFFER_NOT_FOUND,
+                "Offre introuvable.");
         return jobOfferRepository.findById(id).orElseThrow(() -> notFound(id));
     }
 
     private static void validateRequest(JobOfferCreateRequest request) {
         if (request.salaryMin() != null && request.salaryMax() != null
                 && request.salaryMin().compareTo(request.salaryMax()) > 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+            throw BusinessException.badRequest(RecruitmentErrorCodes.JOB_OFFER_INVALID_SALARY_RANGE,
                     "Le salaire minimum ne peut pas dépasser le salaire maximum.");
         }
         if ((request.salaryMin() != null || request.salaryMax() != null)
                 && !StringUtils.hasText(request.salaryCurrency())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+            throw BusinessException.badRequest(RecruitmentErrorCodes.JOB_OFFER_CURRENCY_REQUIRED,
                     "La devise est obligatoire lorsqu'un salaire est renseigné.");
         }
     }
 
-    private static ResponseStatusException notFound(UUID id) {
-        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Offre introuvable : " + id);
+    private static BusinessException notFound(UUID id) {
+        return BusinessException.notFound(RecruitmentErrorCodes.JOB_OFFER_NOT_FOUND,
+                "Offre introuvable : " + id);
     }
 
     private static void requireText(String value, String message) {
-        if (!StringUtils.hasText(value)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
+        if (!StringUtils.hasText(value)) {
+            throw BusinessException.badRequest(RecruitmentErrorCodes.JOB_OFFER_CREATOR_REQUIRED, message);
+        }
     }
 
     private static String trimToNull(String value) {

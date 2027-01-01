@@ -1,5 +1,7 @@
 package com.example.employeeservice.KeycloakUser;
 
+import com.example.common.exception.BusinessException;
+import com.example.employeeservice.employee.EmployeeErrorCodes;
 import jakarta.ws.rs.core.Response;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -12,7 +14,6 @@ import org.keycloak.representations.idm.UserRepresentation;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Set;
@@ -29,7 +30,8 @@ public class KeycloakUserService {
     public String createUser(String email, String firstName, String lastName,
                              String role, String tempPassword) {
         if (!ALLOWED_ROLES.contains(role)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Rôle invalide");
+            throw BusinessException.badRequest(EmployeeErrorCodes.KEYCLOAK_ROLE_INVALID,
+                    "Rôle invalide pour la création d'un compte employé.");
         }
 
         UserRepresentation user = new UserRepresentation();
@@ -47,18 +49,32 @@ public class KeycloakUserService {
 
         RealmResource realmResource = keycloak.realm(realm);
 
-        try (Response response = realmResource.users().create(user)) {
-            if (response.getStatus() == 409) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Utilisateur déjà existant");
+        String userId = null;
+        try {
+            try (Response response = realmResource.users().create(user)) {
+                if (response.getStatus() == 409) {
+                    throw BusinessException.conflict(EmployeeErrorCodes.KEYCLOAK_USER_ALREADY_EXISTS,
+                            "Un utilisateur avec cette adresse existe déjà dans Keycloak.");
+                }
+                if (response.getStatus() != 201) {
+                    throw new BusinessException(HttpStatus.BAD_GATEWAY,
+                            EmployeeErrorCodes.KEYCLOAK_CREATE_FAILED,
+                            "Keycloak n'a pas pu créer le compte employé.");
+                }
+                userId = CreatedResponseUtil.getCreatedId(response);
             }
-            if (response.getStatus() != 201) {
-                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Échec création Keycloak");
-            }
-            String userId = CreatedResponseUtil.getCreatedId(response);
 
             RoleRepresentation roleRep = realmResource.roles().get(role).toRepresentation();
             realmResource.users().get(userId).roles().realmLevel().add(List.of(roleRep));
             return userId;   // = claim "sub" du futur JWT
+        } catch (BusinessException exception) {
+            throw exception;
+        } catch (RuntimeException exception) {
+            if (userId != null) {
+                deleteUser(userId);
+            }
+            throw BusinessException.serviceUnavailable(EmployeeErrorCodes.KEYCLOAK_UNAVAILABLE,
+                    "Le service Keycloak est temporairement indisponible.", exception);
         }
     }
     public void deleteUser(String userId) {

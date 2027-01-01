@@ -1,5 +1,7 @@
 package com.example.recruitment_service.Application;
 
+import com.example.common.exception.BusinessException;
+import com.example.recruitment_service.RecruitmentErrorCodes;
 
 import com.example.recruitment_service.JobOffer.JobOffer;
 import com.example.recruitment_service.JobOffer.JobOfferRepository;
@@ -10,17 +12,12 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 
-import static org.springframework.http.HttpStatus.CONFLICT;
-import static org.springframework.http.HttpStatus.FORBIDDEN;
-import static org.springframework.http.HttpStatus.NOT_FOUND;
-import static org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY;
 
 @Slf4j
 @Service
@@ -38,12 +35,13 @@ public class JobApplicationService {
     @Transactional
     public ApplicationResponse apply(String candidateId, JobApplicationRequest request) {
         JobOffer offer = jobOfferRepository.findById(request.offerId())
-                .orElseThrow(() -> new ResponseStatusException(UNPROCESSABLE_ENTITY,
+                .orElseThrow(() -> BusinessException.unprocessable(
+                        RecruitmentErrorCodes.JOB_APPLICATION_OFFER_NOT_FOUND,
                         "Offre introuvable : " + request.offerId()));
 
         LocalDate today = today();
         if (!offer.isOpenForApplications(today)) {
-            throw new ResponseStatusException(CONFLICT,
+            throw BusinessException.conflict(RecruitmentErrorCodes.JOB_APPLICATION_OFFER_CLOSED,
                     "Cette offre n'accepte plus de candidatures.");
         }
         if (repository.existsByCandidateIdAndOffer_Id(candidateId, offer.getId())) {
@@ -116,7 +114,7 @@ public class JobApplicationService {
     public ApplicationResponse review(UUID id, JobApplicationStatusRequest request, Caller caller) {
         requireStaff(caller);
         if (request.status() == ApplicationStatus.WITHDRAWN) {
-            throw new ResponseStatusException(FORBIDDEN,
+            throw BusinessException.forbidden(RecruitmentErrorCodes.JOB_APPLICATION_WITHDRAWAL_FORBIDDEN,
                     "Seul le candidat peut retirer sa candidature.");
         }
         JobApplication application = loadVisible(id, caller);
@@ -140,7 +138,7 @@ public class JobApplicationService {
     private void transition(JobApplication application, ApplicationStatus next,
                             String reviewer, String note) {
         if (!application.getStatus().canTransitionTo(next)) {
-            throw new ResponseStatusException(CONFLICT,
+            throw BusinessException.conflict(RecruitmentErrorCodes.JOB_APPLICATION_INVALID_TRANSITION,
                     "Transition interdite : " + application.getStatus() + " -> " + next);
         }
         application.changeStatus(next, reviewer, note);
@@ -148,7 +146,8 @@ public class JobApplicationService {
 
     private void requireStaff(Caller caller) {
         if (!caller.staff()) {
-            throw new ResponseStatusException(FORBIDDEN, "Action réservée au personnel RH.");
+            throw BusinessException.forbidden(RecruitmentErrorCodes.JOB_APPLICATION_STAFF_ONLY,
+                    "Action réservée au personnel RH.");
         }
     }
 
@@ -156,12 +155,13 @@ public class JobApplicationService {
         return LocalDate.now(ZONE);
     }
 
-    private static ResponseStatusException notFound(UUID id) {
-        return new ResponseStatusException(NOT_FOUND, "Candidature introuvable : " + id);
+    private static BusinessException notFound(UUID id) {
+        return BusinessException.notFound(RecruitmentErrorCodes.JOB_APPLICATION_NOT_FOUND,
+                "Candidature introuvable : " + id);
     }
 
-    private static ResponseStatusException alreadyApplied(UUID offerId) {
-        return new ResponseStatusException(CONFLICT,
+    private static BusinessException alreadyApplied(UUID offerId) {
+        return BusinessException.conflict(RecruitmentErrorCodes.JOB_APPLICATION_ALREADY_EXISTS,
                 "Vous avez déjà postulé à l'offre " + offerId);
     }
 
