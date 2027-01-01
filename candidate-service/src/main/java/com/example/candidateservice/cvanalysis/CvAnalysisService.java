@@ -1,18 +1,18 @@
 package com.example.candidateservice.cvanalysis;
 
+import com.example.common.exception.BusinessException;
+import com.example.candidateservice.candidate.CandidateErrorCodes;
 import com.example.candidateservice.candidate.CandidateProfile;
 import com.example.candidateservice.candidate.CandidateProfileRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.util.List;
 
-import static org.springframework.http.HttpStatus.BAD_REQUEST;
-import static org.springframework.http.HttpStatus.NOT_FOUND;
+import org.springframework.http.HttpStatus;
 
 @Service
 public class CvAnalysisService {
@@ -40,15 +40,18 @@ public class CvAnalysisService {
     @Transactional
     public CvAnalysisHistoryResponse analyzeCandidateCv(String candidateId) {
         CandidateProfile candidateProfile = candidateProfileRepository.findById(candidateId)
-                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Profil candidat introuvable : " + candidateId));
+                .orElseThrow(() -> BusinessException.notFound(CandidateErrorCodes.PROFILE_NOT_FOUND,
+                        "Profil candidat introuvable : " + candidateId));
 
         if (!StringUtils.hasText(candidateProfile.getCvFilePath())) {
-            throw new ResponseStatusException(BAD_REQUEST, "Aucun CV n'est associe a ce candidat.");
+            throw BusinessException.badRequest(CandidateErrorCodes.CV_REQUIRED_FOR_ANALYSIS,
+                    "Aucun CV n'est associe a ce candidat.");
         }
 
         String cvText = extractCvText(candidateProfile.getCvFilePath());
         if (!StringUtils.hasText(cvText)) {
-            throw new ResponseStatusException(BAD_REQUEST, "Le fichier CV ne contient pas de texte exploitable.");
+            throw BusinessException.badRequest(CandidateErrorCodes.CV_TEXT_EMPTY,
+                    "Le fichier CV ne contient pas de texte exploitable.");
         }
 
         String analysisReport = cvAiService.generateAnalysisReport(cvText);
@@ -67,7 +70,8 @@ public class CvAnalysisService {
     @Transactional(readOnly = true)
     public List<CvAnalysisHistoryResponse> getCandidateAnalysisHistory(String candidateId) {
         if (!candidateProfileRepository.existsById(candidateId)) {
-            throw new ResponseStatusException(NOT_FOUND, "Profil candidat introuvable : " + candidateId);
+            throw BusinessException.notFound(CandidateErrorCodes.PROFILE_NOT_FOUND,
+                    "Profil candidat introuvable : " + candidateId);
         }
 
         return analysisHistoryRepository.findByCandidateProfileIdOrderByAnalyzedAtDesc(candidateId)
@@ -80,7 +84,8 @@ public class CvAnalysisService {
         try {
             return fileStorageService.extractText(cvFilePath);
         } catch (IOException e) {
-            throw new ResponseStatusException(BAD_REQUEST, e.getMessage(), e);
+            throw new BusinessException(HttpStatus.BAD_REQUEST, CandidateErrorCodes.CV_EXTRACTION_FAILED,
+                    "Impossible d'extraire le texte du CV.", e);
         }
     }
 }

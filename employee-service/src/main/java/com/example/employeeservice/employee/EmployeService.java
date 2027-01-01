@@ -1,19 +1,18 @@
 package com.example.employeeservice.employee;
 
 import com.example.employeeservice.KeycloakUser.KeycloakUserService;
+import com.example.common.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.security.SecureRandom;
 import java.util.List;
 import java.util.Locale;
 
 import static com.example.employeeservice.employee.EmployeeRole.*;
-import static org.springframework.http.HttpStatus.*;
 
 @Service
 @RequiredArgsConstructor
@@ -103,10 +102,12 @@ public class EmployeService {
 
     private Employe getEmploye(String id) {
         if (!StringUtils.hasText(id)) {
-            throw new ResponseStatusException(NOT_FOUND, "Identifiant de l'employé introuvable.");
+            throw BusinessException.notFound(EmployeeErrorCodes.ID_REQUIRED,
+                    "Identifiant de l'employé introuvable.");
         }
         return employeRepository.findById(id.trim())
-                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Employé introuvable : " + id));
+                .orElseThrow(() -> BusinessException.notFound(EmployeeErrorCodes.NOT_FOUND,
+                        "Employé introuvable : " + id));
     }
 
     private void ensureEmailIsAvailable(String email, String currentId) {
@@ -115,7 +116,8 @@ public class EmployeService {
                 ? employeRepository.existsByEmailIgnoreCase(normalizedEmail)
                 : employeRepository.existsByEmailIgnoreCaseAndIdNot(normalizedEmail, currentId);
         if (alreadyUsed) {
-            throw new ResponseStatusException(CONFLICT, "Cette adresse email est déjà utilisée.");
+            throw BusinessException.conflict(EmployeeErrorCodes.EMAIL_ALREADY_EXISTS,
+                    "Cette adresse email est déjà utilisée.");
         }
     }
 
@@ -137,7 +139,7 @@ public class EmployeService {
         };
 
         if (!allowed) {
-            throw new ResponseStatusException(FORBIDDEN,
+            throw BusinessException.forbidden(EmployeeErrorCodes.ROLE_ASSIGNMENT_FORBIDDEN,
                     "Vous n'avez pas le droit de créer un employé avec le rôle " + requested);
         }
     }

@@ -36,4 +36,8 @@ public record Caller(String subject, Set<String> roles) {
     public boolean isSubject(String id) {
         return subject.equals(id);
     }
+
+    public boolean isOwnerOf(JobApplication application) {
+        return subject.equals(application.getCandidateId());
+    }
 }

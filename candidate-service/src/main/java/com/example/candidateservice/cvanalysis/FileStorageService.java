@@ -1,5 +1,7 @@
 package com.example.candidateservice.cvanalysis;
 
+import com.example.common.exception.BusinessException;
+import com.example.candidateservice.candidate.CandidateErrorCodes;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.MediaType;
@@ -9,15 +11,12 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
-import org.springframework.web.server.ResponseStatusException;
 import java.io.File;
 import java.io.IOException;
 import java.net.http.HttpClient;
 import java.time.Duration;
 
-import static org.springframework.http.HttpStatus.BAD_GATEWAY;
-import static org.springframework.http.HttpStatus.BAD_REQUEST;
-import static org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE;
+import org.springframework.http.HttpStatus;
 
 @Service
 public class FileStorageService {
@@ -44,7 +43,8 @@ public class FileStorageService {
     public String extractText(String filePath) throws IOException {
         File file = new File(filePath);
         if (!file.isFile()) {
-            throw new IOException("Fichier CV introuvable au chemin : " + filePath);
+            throw BusinessException.notFound(CandidateErrorCodes.CV_NOT_FOUND,
+                    "Le fichier CV associé au candidat est introuvable.");
         }
 
         try {
@@ -58,17 +58,15 @@ public class FileStorageService {
                     .retrieve()
                     .body(String.class);
         } catch (ResourceAccessException exception) {
-            throw new ResponseStatusException(
-                    SERVICE_UNAVAILABLE, "Le serveur Tika est indisponible.", exception);
+            throw BusinessException.serviceUnavailable(CandidateErrorCodes.TIKA_UNAVAILABLE,
+                    "Le serveur Tika est indisponible.", exception);
         } catch (RestClientResponseException exception) {
             if (exception.getStatusCode().is4xxClientError()) {
-                throw new ResponseStatusException(
-                        BAD_REQUEST,
-                        "Tika ne peut pas analyser ce fichier (HTTP " + exception.getStatusCode().value() + ").",
-                        exception
-                );
+                throw new BusinessException(HttpStatus.BAD_REQUEST, CandidateErrorCodes.TIKA_REJECTED_CV,
+                        "Tika ne peut pas analyser ce fichier.", exception);
             }
-            throw new ResponseStatusException(BAD_GATEWAY, "Le serveur Tika a retourne une erreur.", exception);
+            throw new BusinessException(HttpStatus.BAD_GATEWAY, CandidateErrorCodes.TIKA_FAILED,
+                    "Le serveur Tika a retourne une erreur.", exception);
         }
     }
 }
