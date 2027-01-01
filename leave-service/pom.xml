@@ -33,8 +33,6 @@
 		<spring-cloud.version>2025.1.4</spring-cloud.version>
 	</properties>
 	<dependencies>
-
-
 		<dependency>
 			<groupId>com.example.common</groupId>
 			<artifactId>common-exception</artifactId>
